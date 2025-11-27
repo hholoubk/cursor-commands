@@ -1,0 +1,17 @@
+{
+    "commands": [
+        "echo 'Machine will be released soon - running maintenance commands'",
+        "df -h",
+        "free -h", 
+        "uptime",
+        "echo 'Maintenance completed at $(date)'"
+    ],
+    "time_threshold_hours": 24,
+    "ssh_user": "root",
+    "ssh_options": [
+        "-o", "StrictHostKeyChecking=no",
+        "-o", "ConnectTimeout=30",
+        "-o", "BatchMode=yes",
+        "-o", "PasswordAuthentication=no"
+    ]
+}

@@ -1,0 +1,81 @@
+{
+    "ssh_user": "root",
+    "ssh_options": [
+        "-o", "StrictHostKeyChecking=no",
+        "-o", "ConnectTimeout=30",
+        "-o", "BatchMode=yes",
+        "-o", "PasswordAuthentication=no"
+    ],
+    "timeout": 300,
+    "command_groups": {
+        "prep_for_jenkins": [
+            "echo 'Preparing host for Jenkins job execution'",
+            "dnf install -y wget",
+            "dnf install -y git",
+            "git config --global http.sslVerify false",
+            "wget http://libvirt-storage.lab.eng.rdu2.redhat.com/libvirt-CI-resources/ci_environment_init.sh && chmod 755 ci_environment_init.sh",
+            "./ci_environment_init.sh",
+            "echo 'Host preparation completed at $(date)'"
+        ],
+        "maintenance": [
+            "echo 'Machine will be released soon - running maintenance commands'",
+            "df -h",
+            "free -h",
+            "uptime",
+            "echo 'Maintenance completed at $(date)'"
+        ],
+        "cleanup": [
+            "echo 'Cleaning up temporary files'",
+            "rm -rf /tmp/* /var/tmp/*",
+            "yum clean all || dnf clean all",
+            "journalctl --vacuum-time=1d",
+            "echo 'Cleanup completed at $(date)'"
+        ],
+        "system_info": [
+            "uname -a",
+            "cat /etc/os-release",
+            "rpm -qa kernel libvirt qemu-kvm 2>/dev/null || echo 'Packages not installed'"
+        ],
+        "system_info_full": [
+            "echo '=== System Information ==='",
+            "uname -a",
+            "cat /etc/os-release",
+            "rpm -qa kernel libvirt qemu-kvm 2>/dev/null || echo 'Packages not installed'",
+            "df -h",
+            "free -h",
+            "uptime",
+            "echo '=== End System Information ==='"
+        ],
+        "install_kernel": [
+            "echo 'Installing kernel from custom repository'",
+            "echo \"export KERNEL_NUMBER=\\\"${KERNEL_NUMBER}\\\"\" >> ~/.bash_profile",
+            "source ~/.bash_profile",
+            "export REPO_URL=\"${REPO_URL}\"",
+            "printf \"[test]\\nname=test\\nbaseurl=%s\\nenabled=1\\ngpgcheck=0\\nskip_if_unavailable=1\\n\" \"$REPO_URL\" > /etc/yum.repos.d/test.repo",
+            "cat /etc/yum.repos.d/test.repo",
+            "if [ \"${KERNEL_TYPE}\" = \"64k\" ]; then sudo dnf -y --disablerepo=\"*\" --enablerepo=\"test\" install kernel-64k-${KERNEL_NUMBER}*; else sudo dnf -y --disablerepo=\"*\" --enablerepo=\"test\" install kernel-${KERNEL_NUMBER}*; fi",
+            "rm -f /etc/yum.repos.d/test.repo",
+            "echo 'Kernel installation completed at $(date)'"
+        ],
+        "get_reboot_info": [
+            "echo '=== Kernel Boot Information ==='",
+            "grubby --info=ALL | grep ^kernel",
+            "echo ''",
+            "echo '=== EFI Boot Entries ==='",
+            "efibootmgr | grep 'Red Hat Enterprise Linux' || echo 'No Red Hat Enterprise Linux EFI entries found'"
+        ],
+        "set_reboot_default": [
+            "echo 'Setting default kernel for next reboot'",
+            "if [ -n \"${GRUB_INDEX}\" ]; then grub2-set-default ${GRUB_INDEX}; echo \"Set grub default to index ${GRUB_INDEX}\"; else echo 'GRUB_INDEX not set, skipping grub2-set-default'; fi",
+            "grubby --default-kernel",
+            "if [ -n \"${EFI_BOOT_ENTRY}\" ]; then efibootmgr -n ${EFI_BOOT_ENTRY}; echo \"Set EFI boot entry to ${EFI_BOOT_ENTRY}\"; else echo 'EFI_BOOT_ENTRY not set, skipping efibootmgr -n'; fi",
+            "echo 'Default boot configuration updated'"
+        ],
+        "install_kernel_64k": [
+            "echo 'Installing 64k kernel'",
+            "if [ -n \"${KERNEL_VERSION}\" ]; then dnf install -y kernel-64k-${KERNEL_VERSION}*; else dnf install -y kernel-64k; fi",
+            "echo '64k kernel installation completed at $(date)'"
+        ]
+    }
+}
+
