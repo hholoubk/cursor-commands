@@ -148,7 +148,7 @@ def extract_rhel_family_and_variant(distro_name):
     return family, variant
 
 
-def generate_job_xml(hostname, distro_name, reservetime=352800):
+def generate_job_xml(hostname, distro_name, reservetime=352800, kernel_64k=False):
     """
     Generate Beaker job XML for provisioning a host.
     
@@ -156,6 +156,7 @@ def generate_job_xml(hostname, distro_name, reservetime=352800):
         hostname: Full hostname (e.g., "ampere-one-x-08.khw.eng.bos2.dc.redhat.com")
         distro_name: Distro name (e.g., "RHEL-10.1-updates-20251120.0")
         reservetime: Reservation time in seconds (default: 352800 = ~4 days)
+        kernel_64k: If True, install and configure 64k kernel (default: False)
         
     Returns:
         XML string
@@ -175,7 +176,35 @@ def generate_job_xml(hostname, distro_name, reservetime=352800):
     ET.SubElement(recipe, "autopick", random="false")
     ET.SubElement(recipe, "watchdog", panic="ignore")
     ET.SubElement(recipe, "packages")
-    ET.SubElement(recipe, "ks_appends")
+    
+    # Add kickstart appends for 64k kernel if requested
+    ks_appends = ET.SubElement(recipe, "ks_appends")
+    if kernel_64k:
+        ks_append = ET.SubElement(ks_appends, "ks_append")
+        # Based on working Jenkins job XML
+        ks_append.text = """
+%post
+
+# Beaker task repo could be removed anytime
+echo skip_if_unavailable = 1 >> /etc/yum.repos.d/beaker-tasks.repo
+
+# Update certificates
+curl -L https://certs.corp.redhat.com/certs/Current-IT-Root-CAs.pem -o /etc/pki/ca-trust/source/anchors/RH-IT-Root-CA.crt
+update-ca-trust extract
+
+%end
+
+%post
+yum -y install kernel-64k
+
+set -x
+k=$(echo /boot/vmlinuz*64k)
+grubby --set-default=$k \\
+       --update-kernel=$k \\
+       --args="crashkernel=2G-:640M"
+%end
+"""
+    
     ET.SubElement(recipe, "repos")
     
     distro_requires = ET.SubElement(recipe, "distroRequires")
@@ -330,6 +359,7 @@ def main():
         print("", file=sys.stderr)
         print("Options:", file=sys.stderr)
         print("  --watch, -w    Watch the job after submission", file=sys.stderr)
+        print("  --kernel-64k   Install and configure 64k kernel during provisioning", file=sys.stderr)
         print("  --no-bkr       Do not use bkr-distros-list (use web scraping instead)", file=sys.stderr)
         sys.exit(1)
     
@@ -338,6 +368,7 @@ def main():
     scenario = sys.argv[2]
     watch = '--watch' in sys.argv or '-w' in sys.argv
     no_bkr = '--no-bkr' in sys.argv
+    kernel_64k = '--kernel-64k' in sys.argv
     
     distro_name = None
     
@@ -371,8 +402,9 @@ def main():
         distro_name = scenario
     
     # Generate XML
-    print(f"Generating job XML for {hostname} with {distro_name}...", file=sys.stderr)
-    xml_content = generate_job_xml(hostname, distro_name)
+    kernel_info = " with 64k kernel" if kernel_64k else ""
+    print(f"Generating job XML for {hostname} with {distro_name}{kernel_info}...", file=sys.stderr)
+    xml_content = generate_job_xml(hostname, distro_name, kernel_64k=kernel_64k)
     
     # Optionally save XML to file
     xml_file = Path(__file__).parent / f"job_{hostname.replace('.', '_')}.xml"
