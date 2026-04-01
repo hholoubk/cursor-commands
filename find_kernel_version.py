@@ -259,7 +259,7 @@ def find_distro_tree_url(distro_url, arch="aarch64"):
 
 def find_repo_file_link(distro_tree_url):
     """
-    Download distro tree page and find link to repo file on lab-02.eng.tlv.redhat.com.
+    Download distro tree page and find link to repo file on lab-02.rhts.eng.rdu.redhat.com.
     
     Args:
         distro_tree_url: URL to distro tree view page
@@ -284,6 +284,9 @@ def find_repo_file_link(distro_tree_url):
     
     print("Debug: Looking for repo file links in distro tree page...", file=sys.stderr)
     
+    # Preferred lab controller
+    preferred_lab = 'lab-02.rhts.eng.rdu.redhat.com'
+    
     # Look for 'Download Yum Config' section
     if 'Download Yum Config' in text_content:
         print("Debug: Found 'Download Yum Config' section", file=sys.stderr)
@@ -297,17 +300,29 @@ def find_repo_file_link(distro_tree_url):
             rows = yum_table.find_all('tr')
             print(f"Debug: Found {len(rows)} rows in yum_config table", file=sys.stderr)
             
+            # Collect all available labs for informational purposes
+            available_labs = []
+            preferred_lab_link = None
+            
             for i, row in enumerate(rows):
                 row_text = row.get_text()
                 print(f"Debug: Row {i}: {row_text.strip()[:100]}...", file=sys.stderr)
                 
-                # Look for lab-02.eng.tlv.redhat.com in this row
-                if 'lab-02.eng.tlv.redhat.com' in row_text:
-                    print(f"Debug: Found lab-02.eng.tlv.redhat.com in row {i}", file=sys.stderr)
+                # Look for any lab controller in this row
+                if 'lab-' in row_text and '.redhat.com' in row_text:
+                    # Extract lab name from row text
+                    lab_match = re.search(r'(lab-[^\s]+\.redhat\.com)', row_text)
+                    if lab_match:
+                        lab_name = lab_match.group(1)
+                        available_labs.append(lab_name)
+                
+                # Check for preferred lab first
+                if preferred_lab in row_text:
+                    print(f"Debug: Found preferred lab {preferred_lab} in row {i}", file=sys.stderr)
                     
                     # Look for links in this row
                     links = row.find_all('a', href=True)
-                    print(f"Debug: Found {len(links)} links in lab-02 row", file=sys.stderr)
+                    print(f"Debug: Found {len(links)} links in preferred lab row", file=sys.stderr)
                     
                     for j, link in enumerate(links):
                         href = link['href']
@@ -316,8 +331,22 @@ def find_repo_file_link(distro_tree_url):
                         # Check if this is a yum config link
                         if 'yum_config' in href or href.endswith('.repo'):
                             full_url = urljoin(distro_tree_url, href)
-                            print(f"Debug: Found yum config link: {full_url}", file=sys.stderr)
-                            return full_url
+                            print(f"Debug: Found yum config link on preferred lab: {full_url}", file=sys.stderr)
+                            preferred_lab_link = full_url
+                            break
+                    
+                    if preferred_lab_link:
+                        break
+            
+            # If we found the preferred lab, return it
+            if preferred_lab_link:
+                return preferred_lab_link
+            
+            # If preferred lab not found, inform user about available labs
+            if available_labs:
+                print(f"WARNING: Distro not available on preferred lab controller: {preferred_lab}", file=sys.stderr)
+                print(f"Available on these lab controllers: {', '.join(set(available_labs))}", file=sys.stderr)
+                print(f"You may provision this distro directly by specifying its exact name.", file=sys.stderr)
         else:
             print("Debug: No yum_config table found, trying alternative approach", file=sys.stderr)
             
@@ -334,14 +363,20 @@ def find_repo_file_link(distro_tree_url):
     repo_matches = re.findall(repo_pattern, text_content)
     if repo_matches:
         print(f"Debug: Found repo files: {repo_matches[:3]}", file=sys.stderr)
-        # Prefer lab-02 if available
+        # Check for preferred lab first
         for repo in repo_matches:
-            if 'lab-02.eng.tlv.redhat.com' in repo:
+            if preferred_lab in repo:
+                print(f"Debug: Found repo on preferred lab: {repo}", file=sys.stderr)
                 return repo
-        # Otherwise return the first one
-        return repo_matches[0]
+        
+        # If not on preferred lab, inform user
+        print(f"WARNING: Repo files found but not on preferred lab ({preferred_lab})", file=sys.stderr)
+        other_labs = [re.search(r'(lab-[^\s/]+\.redhat\.com)', r).group(1) 
+                      for r in repo_matches if re.search(r'lab-[^\s/]+\.redhat\.com', r)]
+        if other_labs:
+            print(f"Available on: {', '.join(set(other_labs))}", file=sys.stderr)
     
-    print("Debug: No repo file found", file=sys.stderr)
+    print("Debug: No repo file found on preferred lab controller", file=sys.stderr)
     return None
 
 

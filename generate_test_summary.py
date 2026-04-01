@@ -322,19 +322,40 @@ def analyze_xml_to_summary(xml_file: str, job_name: str, build_number: int) -> D
         return {}
 
 
+def get_jenkins_results_dir() -> Path:
+    """Find the jenkins_results directory."""
+    script_dir = Path(__file__).parent
+    
+    # Check in jenkins-tracking subdirectory first (preferred location)
+    jenkins_tracking_dir = script_dir / "jenkins-tracking" / "jenkins_results"
+    if jenkins_tracking_dir.exists():
+        return jenkins_tracking_dir
+    
+    # Fall back to script_dir/jenkins_results
+    results_dir = script_dir / "jenkins_results"
+    if results_dir.exists():
+        return results_dir
+    
+    # If neither exists, use the jenkins-tracking location
+    return jenkins_tracking_dir
+
+
 def get_saved_xml_path(job_name: str, build_number: int) -> Path:
     """Get the path for saved cleaned XML file."""
-    script_dir = Path(__file__).parent
-    results_dir = script_dir / "jenkins_results"
+    results_dir = get_jenkins_results_dir()
     sanitized_job = job_name.replace('/', '_').replace('\\', '_')
     filename = f"{sanitized_job}_build_{build_number}.xml"
     return results_dir / filename
 
 
-def get_summary_path(job_name: str, build_number: int) -> Path:
+def get_summary_path(job_name: str, build_number: int, xml_file_path: Optional[Path] = None) -> Path:
     """Get the path for summary JSON file."""
-    script_dir = Path(__file__).parent
-    results_dir = script_dir / "jenkins_results"
+    # If xml_file_path is provided, save summary in the same directory
+    if xml_file_path:
+        return xml_file_path.parent / f"{xml_file_path.stem}_summary.json"
+    
+    # Otherwise use the jenkins_results directory
+    results_dir = get_jenkins_results_dir()
     sanitized_job = job_name.replace('/', '_').replace('\\', '_')
     filename = f"{sanitized_job}_build_{build_number}_summary.json"
     return results_dir / filename
@@ -401,8 +422,9 @@ Examples:
         sys.exit(1)
     
     # Determine output path
+    xml_file_path = Path(xml_file) if xml_file else None
     if job_name and build_number:
-        output_path = get_summary_path(job_name, build_number)
+        output_path = get_summary_path(job_name, build_number, xml_file_path)
     else:
         # Use input filename with _summary.json suffix
         output_path = Path(xml_file).with_suffix('').with_suffix('_summary.json')

@@ -56,17 +56,88 @@ def load_config(config_file):
         return None
 
 
-def get_command_groups(config):
+def process_script_file_reference(command, script_dir=None):
+    """
+    Process command that references a script file.
+    Syntax: @script:filename.sh or @script:path/to/script.sh
+    
+    Returns a list of commands that will copy and execute the script.
+    """
+    if not command.startswith('@script:'):
+        return [command]  # Not a script reference, return as-is
+    
+    # Extract script path
+    script_path = command[8:].strip()  # Remove '@script:' prefix
+    
+    # If script_dir is provided and path is relative, make it absolute
+    if script_dir and not os.path.isabs(script_path):
+        script_path = os.path.join(script_dir, script_path)
+    
+    # Resolve to absolute path
+    script_path = os.path.abspath(script_path)
+    
+    if not os.path.exists(script_path):
+        logger.error(f"Script file not found: {script_path}")
+        return [f"echo 'ERROR: Script file not found: {script_path}'"]
+    
+    # Read script content
+    try:
+        with open(script_path, 'r') as f:
+            script_content = f.read()
+        
+        # Base64 encode the script
+        script_b64 = base64.b64encode(script_content.encode()).decode()
+        
+        # Generate remote script path
+        script_name = os.path.basename(script_path)
+        remote_script_path = f"/tmp/{script_name}"
+        
+        # Return commands to decode, write, and execute the script
+        # Environment variables should be inherited from parent shell since they're exported
+        return [
+            f"echo 'Copying and executing script: {script_name}'",
+            f"echo '{script_b64}' | base64 -d > {remote_script_path}",
+            f"chmod +x {remote_script_path}",
+            f"bash {remote_script_path}",
+            f"rm -f {remote_script_path} 2>/dev/null || true"
+        ]
+    except Exception as e:
+        logger.error(f"Error reading script file {script_path}: {e}")
+        return [f"echo 'ERROR: Failed to read script file: {e}'"]
+
+
+def expand_commands_with_scripts(commands, script_dir=None):
+    """
+    Expand commands that reference script files.
+    Returns a new list of commands with script references expanded.
+    """
+    expanded_commands = []
+    for cmd in commands:
+        if cmd.startswith('@script:'):
+            expanded_commands.extend(process_script_file_reference(cmd, script_dir))
+        else:
+            expanded_commands.append(cmd)
+    return expanded_commands
+
+
+def get_command_groups(config, config_file_path=None):
     """Get available command groups from config."""
     groups = {}
     
+    # Determine script directory (directory of config file)
+    script_dir = None
+    if config_file_path:
+        script_dir = os.path.dirname(os.path.abspath(config_file_path))
+    
     # Check for command groups
     if 'command_groups' in config and isinstance(config['command_groups'], dict):
-        groups.update(config['command_groups'])
+        for group_name, commands in config['command_groups'].items():
+            # Expand any script file references
+            groups[group_name] = expand_commands_with_scripts(commands, script_dir)
     
     # Check for legacy 'commands' (backward compatibility)
     if 'commands' in config:
-        groups['default'] = config['commands']
+        groups['default'] = expand_commands_with_scripts(config['commands'], script_dir)
     
     return groups
 
@@ -77,7 +148,7 @@ def list_command_groups(config_file):
     if not config:
         return
     
-    groups = get_command_groups(config)
+    groups = get_command_groups(config, config_file)
     
     print(f"\nAvailable command groups in {config_file}:")
     print("=" * 60)
@@ -136,8 +207,9 @@ def run_commands_on_host(config_file, hostname, group_name=None, extra_params=No
     if not config:
         return False
     
-    # Get command groups
-    groups = get_command_groups(config)
+    # Get command groups (pass config file path for script resolution)
+    config_file_abs = os.path.abspath(config_file)
+    groups = get_command_groups(config, config_file_abs)
     
     # Determine which commands to run
     if group_name:
@@ -174,6 +246,12 @@ def run_commands_on_host(config_file, hostname, group_name=None, extra_params=No
     ])
     timeout = config.get('timeout', 300)
     
+    # Check for per-group timeout override
+    group_timeouts = config.get('group_timeouts', {})
+    if group_name and group_name in group_timeouts:
+        timeout = group_timeouts[group_name]
+        logger.info(f"Using group-specific timeout: {timeout}s for group '{group_name}'")
+    
     if not commands:
         logger.error("No commands found in selected group")
         return False
@@ -203,8 +281,20 @@ def run_commands_on_host(config_file, hostname, group_name=None, extra_params=No
     group_display = group_name if group_name else 'default'
     
     # Build environment variable exports if extra_params provided
+    # Also check for default_username in config and set USERNAME if not provided
     env_exports = ""
     env_display = ""
+    
+    # Initialize extra_params if None
+    if extra_params is None:
+        extra_params = {}
+    
+    # Set default username from config if USERNAME not explicitly provided
+    default_username = config.get('default_username')
+    if default_username and 'USERNAME' not in extra_params:
+        extra_params['USERNAME'] = default_username
+        logger.info(f"Using default username from config: {default_username}")
+    
     if extra_params:
         for key, value in extra_params.items():
             env_exports += f'export {key}="{value}"\n'

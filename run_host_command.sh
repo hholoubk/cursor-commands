@@ -35,8 +35,8 @@ shift 2
 
 # Handle hostname patterns if domain is not provided
 if [[ ! "$HOSTNAME" =~ \. ]]; then
-    # Pattern 1: ampere-one-x-##
-    if [[ "$HOSTNAME" =~ ^ampere-one-x-[0-9]+$ ]]; then
+    # Pattern 1: ampere-one-## or ampere-one-x-##
+    if [[ "$HOSTNAME" =~ ^ampere-one(-x)?-[0-9]+$ ]]; then
         HOSTNAME="${HOSTNAME}.khw.eng.bos2.dc.redhat.com"
     # Pattern 2: ampere-mtsnow-altramax-##
     elif [[ "$HOSTNAME" =~ ^ampere-mtsnow-altramax-[0-9]+$ ]]; then

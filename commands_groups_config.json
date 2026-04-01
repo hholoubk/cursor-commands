@@ -59,10 +59,14 @@
         ],
         "get_reboot_info": [
             "echo '=== Kernel Boot Information ==='",
-            "grubby --info=ALL | grep ^kernel",
+            "grubby --info=ALL | grep -E '^(index=|kernel=)' | paste - - | sed 's/index=/GRUB_INDEX=/; s/kernel=/KERNEL_PATH=/'",
             "echo ''",
             "echo '=== EFI Boot Entries ==='",
-            "efibootmgr | grep 'Red Hat Enterprise Linux' || echo 'No Red Hat Enterprise Linux EFI entries found'"
+            "efibootmgr | grep 'Red Hat Enterprise Linux' || echo 'No Red Hat Enterprise Linux EFI entries found'",
+            "echo ''",
+            "echo '=== Instructions ==='",
+            "echo 'Find the GRUB_INDEX for the 4k kernel (kernel without +64k suffix)'",
+            "echo 'Extract the EFI_BOOT_ENTRY number (e.g., Boot0002 -> 0002)'"
         ],
         "set_reboot_default": [
             "echo 'Setting default kernel for next reboot'",
@@ -75,6 +79,71 @@
             "echo 'Installing 64k kernel'",
             "if [ -n \"${KERNEL_VERSION}\" ]; then dnf install -y kernel-64k-${KERNEL_VERSION}*; else dnf install -y kernel-64k; fi",
             "echo '64k kernel installation completed at $(date)'"
+        ],
+        "install_kernel_4k": [
+            "echo 'Installing 4k kernel'",
+            "if [ -n \"${KERNEL_VERSION}\" ]; then dnf install -y kernel-${KERNEL_VERSION}*; else dnf install -y kernel; fi",
+            "echo '4k kernel installation completed at $(date)'"
+        ],
+        "qemu_kvm_tier1_prep": [
+            "echo 'Preparing host for qemu-kvm tier1 testing'",
+            "@script:qemu_kvm_tier1_prep.sh",
+            "echo 'qemu-kvm tier1 preparation completed at $(date)'"
+        ],
+        "qemu_kvm_tier1_kar_setup": [
+            "@script:qemu_kvm_tier1_kar_setup.sh"
+        ],
+        "qemu_kvm_tier1_check_network": [
+            "@script:qemu_kvm_tier1_check_network.sh"
+        ],
+        "qemu_kvm_tier1_run_test": [
+            "@script:run_config_test.sh"
+        ],
+        "qemu_kvm_upload_results": [
+            "@script:qemu_kvm_upload_results.sh"
+        ],
+        "rerun_failed_test": [
+            "echo '=== Rerunning Failed Test (Background Mode) ==='",
+            "echo 'Test started at: $(date)'",
+            "echo 'Virtual environment: ${VENV_PATH}'",
+            "echo 'Test command: ${TEST_COMMAND}'",
+            "echo ''",
+            "TEST_LOG=\"/tmp/test_rerun_$(date +%Y%m%d_%H%M%S).log\"",
+            "echo \"Log file: $TEST_LOG\"",
+            "echo ''",
+            "echo 'Starting test in background (using nohup)...'",
+            "nohup bash -c \"source ${VENV_PATH}/bin/activate && ${TEST_COMMAND}\" > \"$TEST_LOG\" 2>&1 &",
+            "TEST_PID=$!",
+            "echo \"Test started with PID: $TEST_PID\"",
+            "echo \"Log file location: $TEST_LOG\"",
+            "echo ''",
+            "echo 'Test is running in background. To monitor progress, run:'",
+            "echo \"  tail -f $TEST_LOG\"",
+            "echo ''",
+            "echo 'To check if test is still running:'",
+            "echo \"  ps aux | grep $TEST_PID\"",
+            "echo ''",
+            "echo 'Test rerun initiated. Check the log file for results.'"
+        ],
+        "rerun_failed_test_sync": [
+            "echo '=== Rerunning Failed Test (Synchronous Mode) ==='",
+            "echo 'Test started at: $(date)'",
+            "echo 'Virtual environment: ${VENV_PATH}'",
+            "echo 'Test command: ${TEST_COMMAND}'",
+            "echo 'Note: This will run synchronously and may take 15+ minutes'",
+            "echo ''",
+            "bash -c \"source ${VENV_PATH}/bin/activate && ${TEST_COMMAND}\"",
+            "TEST_EXIT_CODE=$?",
+            "echo ''",
+            "echo \"Test completed at: $(date)\"",
+            "if [ $TEST_EXIT_CODE -eq 0 ]; then",
+            "    echo 'Test result: PASSED'",
+            "else",
+            "    echo \"Test result: FAILED (exit code: $TEST_EXIT_CODE)\"",
+            "fi"
+        ],
+        "extendtesttime": [
+            "if [ -n \"${HOURS}\" ]; then extendtesttime.sh ${HOURS}; else extendtesttime.sh 98; fi"
         ]
     }
 }

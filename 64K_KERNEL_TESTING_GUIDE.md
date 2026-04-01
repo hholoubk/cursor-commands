@@ -54,7 +54,7 @@ python3 provision_host.py ampere-one-x-06.khw.eng.bos2.dc.redhat.com latest 9.6 
 # Example for RHEL 10.2:
 python3 provision_host.py ampere-one-x-08.khw.eng.bos2.dc.redhat.com latest 10.2 --kernel-64k
 
-# Watch job progress:
+# If requested - watch job progress:
 python3 provision_host.py ampere-one-x-08.khw.eng.bos2.dc.redhat.com latest 10.2 --kernel-64k --watch
 ```
 

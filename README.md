@@ -2,6 +2,11 @@
 
 Collection of scripts for running commands on remote hosts and managing host preparation.
 
+## Documentation
+
+- **[64k Kernel Testing Guide](64K_KERNEL_TESTING_GUIDE.md)** - Complete workflow for 64k kernel testing and cross-version migration
+- **[Migration Test Fix](migration_test_fix.md)** - Quick fix for migration test configuration issues
+
 ## Scripts
 
 ### `run_commands_on_host.py`
@@ -70,10 +75,14 @@ python3 provision_host.py ampere-one-x-08.khw.eng.bos2.dc.redhat.com kernel 9.6 
 
 # Watch job after submission
 python3 provision_host.py ampere-one-x-08.khw.eng.bos2.dc.redhat.com latest 10.1 --watch
+
+# Provision with 64k kernel (one-step)
+python3 provision_host.py ampere-one-x-06.khw.eng.bos2.dc.redhat.com latest 9.6 --kernel-64k
 ```
 
 **Options:**
 - `--watch, -w`: Watch the job after submission
+- `--kernel-64k`: Install and configure 64k kernel during provisioning
 - `--no-bkr`: Do not use bkr-distros-list (use web scraping instead)
 
 **Output:**

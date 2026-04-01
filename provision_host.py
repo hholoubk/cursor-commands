@@ -15,6 +15,7 @@ import xml.etree.ElementTree as ET
 from pathlib import Path
 import tempfile
 import os
+import argparse
 
 # Import functions from find_kernel_version.py
 sys.path.insert(0, str(Path(__file__).parent))
@@ -344,77 +345,98 @@ def submit_job(xml_content, watch=False):
             pass
 
 
+def parse_arguments():
+    """Parse command line arguments using argparse."""
+    parser = argparse.ArgumentParser(
+        description='Provision a host via Beaker with optional 64k kernel support',
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+        epilog='''
+Examples:
+  # Provision with exact distro name:
+  %(prog)s ampere-one-x-08.khw.eng.bos2.dc.redhat.com exact RHEL-10.1-updates-20251120.0
+
+  # Provision with latest RHEL version:
+  %(prog)s ampere-one-x-08.khw.eng.bos2.dc.redhat.com latest 10.1
+
+  # Provision with 64k kernel:
+  %(prog)s ampere-one-x-08.khw.eng.bos2.dc.redhat.com latest 10.2 --kernel-64k --watch
+
+  # Provision with specific kernel version:
+  %(prog)s ampere-one-x-08.khw.eng.bos2.dc.redhat.com kernel 9.6 5.14.0-636
+        '''
+    )
+    
+    # Common arguments
+    parser.add_argument('hostname', help='Full hostname (e.g., ampere-one-x-08.khw.eng.bos2.dc.redhat.com)')
+    parser.add_argument('scenario', choices=['exact', 'latest', 'kernel'],
+                       help='Provisioning scenario: exact distro, latest version, or specific kernel')
+    
+    # Scenario-specific arguments
+    parser.add_argument('rhel_version_or_distro', 
+                       help='For exact: distro name; For latest/kernel: RHEL version (e.g., 10.1, 9.6)')
+    parser.add_argument('kernel_version', nargs='?',
+                       help='Kernel version (required for kernel scenario, e.g., 5.14.0-636)')
+    
+    # Optional flags
+    parser.add_argument('-w', '--watch', action='store_true',
+                       help='Watch the job after submission')
+    parser.add_argument('--kernel-64k', action='store_true',
+                       help='Install and configure 64k kernel during provisioning')
+    parser.add_argument('--no-bkr', action='store_true',
+                       help='Do not use bkr-distros-list (use web scraping instead)')
+    
+    args = parser.parse_args()
+    
+    # Validate scenario-specific requirements
+    if args.scenario == 'kernel' and not args.kernel_version:
+        parser.error("kernel scenario requires kernel_version argument")
+    
+    return args
+
+
 def main():
     """Main function."""
-    if len(sys.argv) < 3:
-        print("Usage:", file=sys.stderr)
-        print("  Scenario 1: provision-host <hostname> <exact_distro> [--watch]", file=sys.stderr)
-        print("    Example: provision-host ampere-one-x-08.khw.eng.bos2.dc.redhat.com RHEL-10.1-updates-20251120.0", file=sys.stderr)
-        print("", file=sys.stderr)
-        print("  Scenario 2: provision-host <hostname> latest <rhel_version> [--watch]", file=sys.stderr)
-        print("    Example: provision-host ampere-one-x-08.khw.eng.bos2.dc.redhat.com latest 10.1", file=sys.stderr)
-        print("", file=sys.stderr)
-        print("  Scenario 3: provision-host <hostname> kernel <rhel_version> <kernel_version> [--watch]", file=sys.stderr)
-        print("    Example: provision-host ampere-one-x-08.khw.eng.bos2.dc.redhat.com kernel 9.6 5.14.0-636", file=sys.stderr)
-        print("", file=sys.stderr)
-        print("Options:", file=sys.stderr)
-        print("  --watch, -w    Watch the job after submission", file=sys.stderr)
-        print("  --kernel-64k   Install and configure 64k kernel during provisioning", file=sys.stderr)
-        print("  --no-bkr       Do not use bkr-distros-list (use web scraping instead)", file=sys.stderr)
-        sys.exit(1)
-    
-    # Parse arguments
-    hostname = sys.argv[1]
-    scenario = sys.argv[2]
-    watch = '--watch' in sys.argv or '-w' in sys.argv
-    no_bkr = '--no-bkr' in sys.argv
-    kernel_64k = '--kernel-64k' in sys.argv
+    args = parse_arguments()
     
     distro_name = None
     
-    if scenario == "latest":
+    if args.scenario == "latest":
         # Scenario 2: Find latest RHEL version
-        if len(sys.argv) < 4:
-            print("ERROR: RHEL version required for 'latest' scenario", file=sys.stderr)
-            print("Example: provision-host <hostname> latest 10.1", file=sys.stderr)
-            sys.exit(1)
-        rhel_version = sys.argv[3]
+        rhel_version = args.rhel_version_or_distro
         print(f"Finding latest distro for RHEL-{rhel_version}...", file=sys.stderr)
-        distro_name = get_latest_distro(rhel_version, use_bkr_command=not no_bkr)
+        distro_name = get_latest_distro(rhel_version, use_bkr_command=not args.no_bkr)
         if not distro_name:
             sys.exit(1)
         print(f"Found latest distro: {distro_name}", file=sys.stderr)
-    elif scenario == "kernel":
+        
+    elif args.scenario == "kernel":
         # Scenario 3: Find distro with specific kernel
-        if len(sys.argv) < 5:
-            print("ERROR: RHEL version and kernel version required for 'kernel' scenario", file=sys.stderr)
-            print("Example: provision-host <hostname> kernel 9.6 5.14.0-636", file=sys.stderr)
-            sys.exit(1)
-        rhel_version = sys.argv[3]
-        kernel_version = sys.argv[4]
+        rhel_version = args.rhel_version_or_distro
+        kernel_version = args.kernel_version
         print(f"Finding distro with RHEL-{rhel_version} and kernel {kernel_version}...", file=sys.stderr)
         distro_name = find_distro_with_kernel(rhel_version, kernel_version)
         if not distro_name:
             sys.exit(1)
         print(f"Found distro: {distro_name}", file=sys.stderr)
-    else:
+        
+    else:  # exact
         # Scenario 1: Use exact distro name
-        distro_name = scenario
+        distro_name = args.rhel_version_or_distro
     
     # Generate XML
-    kernel_info = " with 64k kernel" if kernel_64k else ""
-    print(f"Generating job XML for {hostname} with {distro_name}{kernel_info}...", file=sys.stderr)
-    xml_content = generate_job_xml(hostname, distro_name, kernel_64k=kernel_64k)
+    kernel_info = " with 64k kernel" if args.kernel_64k else ""
+    print(f"Generating job XML for {args.hostname} with {distro_name}{kernel_info}...", file=sys.stderr)
+    xml_content = generate_job_xml(args.hostname, distro_name, kernel_64k=args.kernel_64k)
     
-    # Optionally save XML to file
-    xml_file = Path(__file__).parent / f"job_{hostname.replace('.', '_')}.xml"
+    # Save XML to file
+    xml_file = Path(__file__).parent / f"job_{args.hostname.replace('.', '_')}.xml"
     with open(xml_file, 'w') as f:
         f.write(xml_content)
     print(f"XML saved to: {xml_file}", file=sys.stderr)
     
     # Submit job
     print(f"Submitting job to Beaker...", file=sys.stderr)
-    job_id = submit_job(xml_content, watch=watch)
+    job_id = submit_job(xml_content, watch=args.watch)
     
     if job_id:
         print(f"Job URL: https://beaker.engineering.redhat.com/jobs/{job_id}", file=sys.stderr)
