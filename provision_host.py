@@ -149,25 +149,32 @@ def extract_rhel_family_and_variant(distro_name):
     return family, variant
 
 
-def generate_job_xml(hostname, distro_name, reservetime=352800, kernel_64k=False):
+def generate_job_xml(hostname, distro_name, reservetime=352800, kernel_64k=False,
+                     exclude_hosts=None):
     """
     Generate Beaker job XML for provisioning a host.
     
     Args:
-        hostname: Full hostname (e.g., "ampere-one-x-08.khw.eng.bos2.dc.redhat.com")
+        hostname: Full hostname or pattern with SQL wildcards
+                  (e.g., "ampere-one-x-08.khw.eng.bos2.dc.redhat.com" or "ampere-mtsnow-%")
         distro_name: Distro name (e.g., "RHEL-10.1-updates-20251120.0")
         reservetime: Reservation time in seconds (default: 352800 = ~4 days)
         kernel_64k: If True, install and configure 64k kernel (default: False)
+        exclude_hosts: List of hostnames to exclude (used with pattern mode)
         
     Returns:
         XML string
     """
     family, variant = extract_rhel_family_and_variant(distro_name)
+    is_pattern = '%' in hostname
     
     # Create XML structure
     job = ET.Element("job", retention_tag="scratch")
     whiteboard = ET.SubElement(job, "whiteboard")
-    whiteboard.text = f"{distro_name} {hostname}"
+    if is_pattern:
+        whiteboard.text = f"{distro_name} pattern:{hostname}"
+    else:
+        whiteboard.text = f"{distro_name} {hostname}"
     
     recipe_set = ET.SubElement(job, "recipeSet", priority="High")
     recipe = ET.SubElement(recipe_set, "recipe", 
@@ -216,7 +223,18 @@ grubby --set-default=$k \\
     ET.SubElement(and_elem, "distro_name", op="=", value=distro_name)
     ET.SubElement(and_elem, "distro_arch", op="=", value="aarch64")
     
-    ET.SubElement(recipe, "hostRequires", force=hostname)
+    if is_pattern:
+        host_requires = ET.SubElement(recipe, "hostRequires")
+        if exclude_hosts:
+            and_excl = ET.SubElement(host_requires, "and")
+            for excl in exclude_hosts:
+                ET.SubElement(and_excl, "hostname", op="!=", value=excl)
+        or_elem = ET.SubElement(host_requires, "or")
+        ET.SubElement(or_elem, "hostname", op="like", value=hostname)
+        ET.SubElement(host_requires, "system_type", value="Machine")
+    else:
+        ET.SubElement(recipe, "hostRequires", force=hostname)
+
     ET.SubElement(recipe, "partitions")
     
     check_install = ET.SubElement(recipe, "task", name="/distribution/check-install", role="STANDALONE")
@@ -363,6 +381,12 @@ Examples:
 
   # Provision with specific kernel version:
   %(prog)s ampere-one-x-08.khw.eng.bos2.dc.redhat.com kernel 9.6 5.14.0-636
+
+  # Provision any ampere-mtsnow host (pattern mode):
+  %(prog)s "ampere-mtsnow-%%" latest 10.2
+
+  # Pattern mode with excluded hosts:
+  %(prog)s "ampere-mtsnow-%%" latest 10.2 --exclude-host connecttech-hadron-01.khw.eng.bos2.dc.redhat.com
         '''
     )
     
@@ -382,6 +406,8 @@ Examples:
                        help='Watch the job after submission')
     parser.add_argument('--kernel-64k', action='store_true',
                        help='Install and configure 64k kernel during provisioning')
+    parser.add_argument('--exclude-host', action='append', default=[],
+                       help='Hostname to exclude (can be repeated, used with pattern hostnames)')
     parser.add_argument('--no-bkr', action='store_true',
                        help='Do not use bkr-distros-list (use web scraping instead)')
     
@@ -425,11 +451,14 @@ def main():
     
     # Generate XML
     kernel_info = " with 64k kernel" if args.kernel_64k else ""
-    print(f"Generating job XML for {args.hostname} with {distro_name}{kernel_info}...", file=sys.stderr)
-    xml_content = generate_job_xml(args.hostname, distro_name, kernel_64k=args.kernel_64k)
+    host_desc = f"pattern {args.hostname}" if '%' in args.hostname else args.hostname
+    print(f"Generating job XML for {host_desc} with {distro_name}{kernel_info}...", file=sys.stderr)
+    xml_content = generate_job_xml(args.hostname, distro_name, kernel_64k=args.kernel_64k,
+                                   exclude_hosts=args.exclude_host or None)
     
     # Save XML to file
-    xml_file = Path(__file__).parent / f"job_{args.hostname.replace('.', '_')}.xml"
+    safe_name = args.hostname.replace('.', '_').replace('%', '_PATTERN')
+    xml_file = Path(__file__).parent / f"job_{safe_name}.xml"
     with open(xml_file, 'w') as f:
         f.write(xml_content)
     print(f"XML saved to: {xml_file}", file=sys.stderr)
