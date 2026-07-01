@@ -144,6 +144,12 @@
         ],
         "extendtesttime": [
             "if [ -n \"${HOURS}\" ]; then extendtesttime.sh ${HOURS}; else extendtesttime.sh 98; fi"
+        ],
+        "install_brew_build": [
+            "@script:install_brew_build.sh"
+        ],
+        "install_brew_task": [
+            "@script:install_brew_task.sh"
         ]
     }
 }
